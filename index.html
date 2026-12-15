@@ -314,26 +314,34 @@ $('#menuBtn').onclick=openMenu; $('#mClose').onclick=closeMenu; $('#menu').oncli
 $('#mExport').onclick=()=>{closeMenu();const b=new Blob([JSON.stringify(data,null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='SL_status_updates.json';a.click()};
 $$('.vw').forEach(b=>b.onclick=()=>{view=b.dataset.v;store.set('sl_view',view);applyView()});
 
-/* ===== Google Doc sync ===== */
-async function api(action,p={}){
- if(!SCRIPT_URL) throw new Error('Not connected. Paste the Apps Script URL in the file.');
- const r=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action},p))});
- const j=await r.json(); if(!j.ok) throw new Error(j.error||'Request failed'); return j;
+/* ===== Google Doc sync (JSONP GET, avoids cross-origin blocking) ===== */
+function jsonp(action){
+ return new Promise((resolve,reject)=>{
+  const cb='__sl_cb_'+Date.now()+Math.floor(Math.random()*1e4);
+  const sc=document.createElement('script');
+  const to=setTimeout(()=>{done();reject(new Error('timed out'));},25000);
+  function done(){clearTimeout(to);try{delete window[cb];}catch(e){}sc.remove();}
+  window[cb]=d=>{done(); (d&&d.ok)?resolve(d):reject(new Error((d&&d.error)||'request failed'));};
+  sc.onerror=()=>{done();reject(new Error('could not reach the script'));};
+  sc.src=SCRIPT_URL+(SCRIPT_URL.indexOf('?')>=0?'&':'?')+'action='+encodeURIComponent(action)+'&callback='+cb;
+  document.body.appendChild(sc);
+ });
 }
-async function syncDoc(mode){
+async function syncDoc(mode,silent){
  closeMenu();
- if(!SCRIPT_URL){ toast('Add the Apps Script URL in the file to read from Google Docs'); return; }
- toast('Reading the Google Doc...');
+ if(!SCRIPT_URL){ if(!silent) toast('Add the Apps Script URL in the file to read from Google Docs'); return; }
+ if(!silent) toast('Reading the Google Doc\u2026');
  try{
-  const j=await api('doc'); const incoming=ensureIds(j.updates||[]);
-  if(mode==='replace'){ data=incoming; }
-  else { const have=new Set(data.map(u=>u.date)); incoming.forEach(u=>{ if(!have.has(u.date)) data.push(u); }); }
-  persist(); renderList(); toast(`Loaded ${incoming.length} updates from the Google Doc`);
- }catch(e){ toast('Could not read the Google Doc: '+e.message); }
+  const j=await jsonp('doc'); const incoming=ensureIds(j.updates||[]);
+  if(!incoming.length){ if(!silent) toast('The Google Doc returned no updates; showing the saved copy'); return; }
+  if(mode==='merge'){ const have=new Set(data.map(u=>u.date)); incoming.forEach(u=>{ if(!have.has(u.date)) data.push(u); }); }
+  else { data=incoming; }
+  persist(); renderList(); if(!silent) toast('Loaded '+incoming.length+' updates from the Google Doc');
+ }catch(e){ if(!silent) toast('Showing the saved copy. Google Doc not read: '+e.message); }
 }
-$('#syncBtn').onclick=()=>syncDoc('replace');
-$('#mSync').onclick=()=>syncDoc('replace');
-$('#mMerge').onclick=()=>syncDoc('merge');
+$('#syncBtn').onclick=()=>syncDoc('replace',false);
+$('#mSync').onclick=()=>syncDoc('replace',false);
+$('#mMerge').onclick=()=>syncDoc('merge',false);
 
 /* ===== logo + per-week download (PDF via print, Word .doc) ===== */
 try{document.querySelector('#brand img').src=LOGO;}catch(e){}
@@ -402,5 +410,5 @@ function downloadPpt(id){
  });
  pptx.writeFile({fileName:fname(u)+'.pptx'});
 }
-applyView(); renderList(); if(SCRIPT_URL){ syncDoc('replace'); }
+applyView(); renderList(); if(SCRIPT_URL){ syncDoc('replace',true); }
 </script></body></html>
