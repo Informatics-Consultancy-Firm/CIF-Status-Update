@@ -311,7 +311,8 @@ function card(u,open){
     <h2>${esc(u.date||'Untitled update')}</h2></button>
    <span class="rag ${rg}">${rg==='NA'?'No status':rg}</span>
    <span class="dl">
-    <button title="Open in frame" onclick="openViewer('${u.id}')"><svg class="u" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg><b>View</b></button>
+    <button title="Present as slides in frame" onclick="openSlides('${u.id}')"><svg class="u" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg><b>Slides</b></button>
+    <button title="Open full update in frame" onclick="openViewer('${u.id}')"><svg class="u" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg><b>View</b></button>
     <button title="Download PDF" onclick="printWeek('${u.id}')"><svg class="u" viewBox="0 0 24 24"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v8H6z"/></svg><b>PDF</b></button>
     <button title="Download PowerPoint" onclick="downloadPpt('${u.id}')"><svg class="u" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="14" rx="1"/><path d="M8 21h8M12 18v3"/></svg><b>PPT</b></button>
     <button title="Download Word" onclick="downloadWord('${u.id}')"><svg class="u" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg><b>Word</b></button>
@@ -395,14 +396,19 @@ function docBody(u){
 function fname(u){return ('SL Status Update '+(u.date||'')).replace(/[^A-Za-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();}
 const DOCCSS='table{border-collapse:collapse;width:100%}th,td{border:1px solid #9bb0c6;padding:6px 8px;font-family:Calibri,Arial;font-size:11pt;text-align:left;vertical-align:top}th{background:#e9eff6}h1{color:#0d47a1;font-size:16pt}h3{color:#1565c0;font-size:11pt;text-transform:uppercase}body{font-family:Calibri,Arial;font-size:11pt}.dh{display:flex;align-items:center;gap:12px;border-bottom:2px solid #009E73;padding-bottom:8px;margin-bottom:10px}.dh img{height:46px}.meta{color:#444;font-size:9pt}.pill{color:#fff;font-weight:bold;padding:2px 10px}ul{margin:4px 0}';
 function weekHtml(u){return '<!doctype html><html><head><meta charset="utf-8"><style>'+DOCCSS+'body{margin:22px}</style></head><body>'+docBody(u)+'</body></html>';}
-let viewId=null;
-function openViewer(id){const u=data.find(x=>x.id===id);if(!u)return;viewId=id;
- $('#vtitle').textContent='Status Update \u00b7 '+(u.date||'');
+let viewId=null, viewMode='doc';
+function openViewer(id){const u=data.find(x=>x.id===id);if(!u)return;viewId=id;viewMode='doc';
+ $('#vtitle').textContent='Full update \u00b7 '+(u.date||'');
  $('#vframe').srcdoc=weekHtml(u);
  $('#viewer').classList.add('on');
 }
+function openSlides(id){const u=data.find(x=>x.id===id);if(!u)return;viewId=id;viewMode='slides';
+ $('#vtitle').textContent='Presentation \u00b7 '+(u.date||'');
+ $('#vframe').srcdoc=slidesHtml(u);
+ $('#viewer').classList.add('on');
+}
 function closeViewer(){$('#viewer').classList.remove('on');$('#vframe').srcdoc='';}
-function viewerNewTab(){if(viewId==null)return;const u=data.find(x=>x.id===viewId);if(!u)return;const b=new Blob([weekHtml(u)],{type:'text/html'});window.open(URL.createObjectURL(b),'_blank');}
+function viewerNewTab(){if(viewId==null)return;const u=data.find(x=>x.id===viewId);if(!u)return;const b=new Blob([viewMode==='slides'?slidesHtml(u):weekHtml(u)],{type:'text/html'});window.open(URL.createObjectURL(b),'_blank');}
 function viewerPdf(){const id=viewId;closeViewer();setTimeout(()=>printWeek(id),80);}
 function printWeek(id){const u=data.find(x=>x.id===id);if(!u)return;document.getElementById('printArea').innerHTML=docBody(u);setTimeout(()=>window.print(),30);}
 function downloadWord(id){const u=data.find(x=>x.id===id);if(!u)return;
@@ -411,49 +417,95 @@ function downloadWord(id){const u=data.find(x=>x.id===id);if(!u)return;
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname(u)+'.doc';document.body.appendChild(a);a.click();a.remove();
 }
 
-/* ===== per-week PowerPoint (big-font bullet summary) ===== */
-function keyItems(sec){
- if(sec.items&&sec.items.length) return sec.items.slice();
- if(sec.headers&&sec.headers.length) return (sec.rows||[]).map(function(r){return r.filter(Boolean).slice(0,2).join('  —  ');}).filter(Boolean);
+/* ===== deck model (shared by the PowerPoint download and the in-app slide view) ===== */
+function sentences(t){ return String(t||'').replace(/\s+/g,' ').split(/(?<=[.!?])\s+/).map(function(s){return s.trim();}).filter(function(s){return s.length>1;}); }
+function colIdx(h,names){ for(var k=0;k<names.length;k++){ for(var i=0;i<h.length;i++){ if(String(h[i]).toLowerCase().indexOf(names[k])>=0) return i; } } return -1; }
+function clip(s,n){ s=String(s).replace(/\s+/g,' ').trim(); return s.length>n?s.slice(0,n-1)+'…':s; }
+function rowLine(headers,row){
+ var item=clip(row[0]!=null?row[0]:'',120);
+ var si=colIdx(headers,['status']); if(si<1) si=colIdx(headers,['date','needed','target','confidence','blocks','owner']);
+ var extra=(si>0&&row[si]!=null)?clip(row[si],64):'';
+ return extra?{t:item,s:extra}:{t:item};
+}
+function sectionBullets(sec){
+ if(sec.items&&sec.items.length) return sec.items.map(function(x){return {t:clip(x,170)};}).filter(function(o){return o.t;});
+ if(sec.headers&&sec.headers.length) return (sec.rows||[]).map(function(r){return rowLine(sec.headers,r);}).filter(function(o){return o.t;});
  return [];
 }
-function sentences(t){ return String(t||'').replace(/\s+/g,' ').split(/(?<=[.!?])\s+/).map(function(s){return s.trim();}).filter(function(s){return s.length>1;}); }
-function pptFooter(s,pptx){ s.addText('Designed by Informatics Consultancy Firm - Sierra Leone (ICF-SL)',{x:0.5,y:7.08,w:12.3,h:0.3,align:'center',color:'7A8494',fontSize:10}); }
+function buildDeck(u){
+ var s=[];
+ s.push({kind:'title',date:u.date||'',rag:rgLabel(u),rc:(rgColor(u)||'#7a8494'),note:clip(u.ragNote||'',420)});
+ var sum=sentences(u.summary); if(sum.length) s.push({kind:'content',title:'Summary',bullets:sum.slice(0,6).map(function(x){return {t:x};})});
+ var PER=6;
+ (u.sections||[]).forEach(function(sec){
+  var b=sectionBullets(sec); if(!b.length) return;
+  var show=b.slice(0,PER);
+  if(b.length>PER) show.push({t:'+ '+(b.length-PER)+' more (see the full update)'});
+  s.push({kind:'content',title:sec.title,bullets:show});
+ });
+ return s;
+}
+/* ===== PowerPoint download (one clean slide per topic) ===== */
+function pptFooter(s){ s.addText('Designed by Informatics Consultancy Firm - Sierra Leone (ICF-SL)',{x:0.5,y:7.08,w:12.3,h:0.3,align:'center',color:'7A8494',fontSize:10}); }
 function downloadPpt(id){
  var u=data.find(function(x){return x.id===id;}); if(!u) return;
  if(typeof PptxGenJS==='undefined'){ toast('PowerPoint engine did not load'); return; }
  var pptx=new PptxGenJS(); pptx.defineLayout({name:'W',width:13.333,height:7.5}); pptx.layout='W';
- var rc=(rgColor(u)||'#7a8494').replace('#','');
- // Slide 1 — title + summary as big bullets
- var t=pptx.addSlide(); t.background={color:'FFFFFF'};
- t.addShape(pptx.ShapeType.rect,{x:0,y:0,w:'100%',h:1.5,fill:{color:'2C6693'}});
- t.addShape(pptx.ShapeType.rect,{x:0,y:1.5,w:'100%',h:0.09,fill:{color:'009E73'}});
- try{ t.addImage({data:LOGO,x:0.35,y:0.28,w:0.95,h:0.95}); }catch(e){}
- t.addText('Sierra Leone Status Update',{x:1.5,y:0.3,w:8.8,h:0.55,color:'FFFFFF',bold:true,fontSize:28});
- t.addText(u.date||'',{x:1.5,y:0.92,w:8.8,h:0.45,color:'DCE6F2',fontSize:18});
- t.addText(rgLabel(u),{x:10.95,y:0.45,w:2.0,h:0.6,align:'center',valign:'middle',color:'FFFFFF',bold:true,fontSize:16,fill:{color:rc},shape:pptx.ShapeType.roundRect,rectRadius:0.1});
- t.addText('Summary',{x:0.5,y:1.8,w:12,h:0.5,color:'1565C0',bold:true,fontSize:24});
- var sum=sentences(u.summary); if(!sum.length) sum=['No summary provided']; if(sum.length>6){ sum=sum.slice(0,6); }
- t.addText(sum.map(function(s){return {text:s,options:{bullet:{code:'2022'},color:'0B2540',fontSize:22,paraSpaceAfter:16}};}),{x:0.7,y:2.45,w:12,h:4.3,valign:'top'});
- pptFooter(t,pptx);
- // Slide 2 — key points this week (big bullets, grouped)
- var pick=['Closed so far','Focus for New week','Milestones'];
- var lines=[];
- (u.sections||[]).forEach(function(sec){
-  if(pick.indexOf(sec.title)<0) return;
-  var its=keyItems(sec).slice(0,4); if(!its.length) return;
-  lines.push({text:sec.title,options:{bold:true,color:'1565C0',fontSize:20,paraSpaceBefore:10,paraSpaceAfter:5}});
-  its.forEach(function(it){ lines.push({text:String(it),options:{bullet:{code:'2022'},indentLevel:1,color:'0B2540',fontSize:17,paraSpaceAfter:6}}); });
- });
- if(lines.length){
+ buildDeck(u).forEach(function(sd){
   var s=pptx.addSlide(); s.background={color:'FFFFFF'};
-  s.addShape(pptx.ShapeType.rect,{x:0,y:0,w:'100%',h:1.0,fill:{color:'2C6693'}});
-  s.addShape(pptx.ShapeType.rect,{x:0,y:1.0,w:'100%',h:0.08,fill:{color:'009E73'}});
-  s.addText('Key points this week',{x:0.5,y:0.25,w:12.3,h:0.55,color:'FFFFFF',bold:true,fontSize:24});
-  s.addText(lines,{x:0.7,y:1.3,w:12,h:5.6,valign:'top'});
-  pptFooter(s,pptx);
- }
+  if(sd.kind==='title'){
+   s.addShape(pptx.ShapeType.rect,{x:0,y:0,w:'100%',h:3.0,fill:{color:'2C6693'}});
+   s.addShape(pptx.ShapeType.rect,{x:0,y:3.0,w:'100%',h:0.12,fill:{color:'009E73'}});
+   try{ s.addImage({data:LOGO,x:0.6,y:0.55,w:1.5,h:1.5}); }catch(e){}
+   s.addText('Sierra Leone Status Update',{x:2.4,y:0.72,w:8.0,h:0.8,color:'FFFFFF',bold:true,fontSize:34});
+   s.addText(sd.date,{x:2.4,y:1.6,w:8.0,h:0.5,color:'DCE6F2',fontSize:20});
+   s.addText(sd.rag,{x:10.55,y:0.72,w:2.15,h:0.7,align:'center',valign:'middle',color:'FFFFFF',bold:true,fontSize:18,fill:{color:sd.rc.replace('#','')},shape:pptx.ShapeType.roundRect,rectRadius:0.12});
+   if(sd.note) s.addText(sd.note,{x:0.7,y:3.55,w:12,h:3.1,color:'0B2540',fontSize:18,valign:'top'});
+   pptFooter(s);
+  } else {
+   s.addShape(pptx.ShapeType.rect,{x:0,y:0,w:'100%',h:1.0,fill:{color:'2C6693'}});
+   s.addShape(pptx.ShapeType.rect,{x:0,y:1.0,w:'100%',h:0.08,fill:{color:'009E73'}});
+   s.addText(sd.title,{x:0.5,y:0.22,w:12.3,h:0.6,color:'FFFFFF',bold:true,fontSize:24});
+   var para=[];
+   sd.bullets.forEach(function(b){
+    para.push({text:b.t,options:{bullet:{code:'2022'},color:'0B2540',fontSize:20,paraSpaceAfter:b.s?4:13}});
+    if(b.s) para.push({text:b.s,options:{color:'5A6B7D',fontSize:14,indentLevel:1,paraSpaceAfter:13}});
+   });
+   s.addText(para,{x:0.8,y:1.35,w:11.8,h:5.5,valign:'top'});
+   pptFooter(s);
+  }
+ });
  pptx.writeFile({fileName:fname(u)+'.pptx'});
+}
+/* ===== in-app slide view (same deck, click through in the frame) ===== */
+function slidesHtml(u){
+ var deck=buildDeck(u);
+ var body=deck.map(function(sd){
+  if(sd.kind==='title'){
+   return '<section class="sl title"><div class="band"><img src="'+LOGO+'" alt=""><div><h1>Sierra Leone Status Update</h1><div class="date">'+esc(sd.date)+'</div></div><span class="chip" style="background:'+sd.rc+'">'+esc(sd.rag)+'</span></div>'+(sd.note?'<p class="note">'+esc(sd.note)+'</p>':'')+'</section>';
+  }
+  var li=sd.bullets.map(function(b){return '<li>'+esc(b.t)+(b.s?'<span>'+esc(b.s)+'</span>':'')+'</li>';}).join('');
+  return '<section class="sl"><h2>'+esc(sd.title)+'</h2><ul>'+li+'</ul></section>';
+ }).join('');
+ var css='*{box-sizing:border-box;margin:0;padding:0}body{font-family:Arial,Helvetica,sans-serif;background:#0b2540;height:100vh;display:flex;flex-direction:column}'
+ +'#stage{flex:1;position:relative;display:flex;align-items:center;justify-content:center;padding:14px}'
+ +'.sl{display:none;flex-direction:column;width:min(100%,1180px);aspect-ratio:16/9;max-height:100%;background:#fff;border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.45);overflow:hidden}'
+ +'.sl.on{display:flex}'
+ +'.sl h2{background:#2c6693;color:#fff;font-size:28px;padding:20px 32px;border-bottom:5px solid #009E73}'
+ +'.sl ul{list-style:none;padding:24px 42px;display:flex;flex-direction:column;gap:15px;overflow:auto}'
+ +'.sl li{position:relative;padding-left:28px;font-size:23px;color:#0b2540;line-height:1.3}'
+ +'.sl li:before{content:"";position:absolute;left:3px;top:11px;width:11px;height:11px;border-radius:50%;background:#009E73}'
+ +'.sl li span{display:block;font-size:16px;color:#5a6b7d;margin-top:3px}'
+ +'.sl.title .band{background:#2c6693;color:#fff;display:flex;align-items:center;gap:20px;padding:38px 40px;border-bottom:6px solid #009E73}'
+ +'.sl.title .band img{height:90px;background:#fff;border-radius:10px;padding:5px}'
+ +'.sl.title h1{font-size:38px}.sl.title .date{font-size:21px;color:#dce6f2;margin-top:6px}'
+ +'.sl.title .chip{margin-left:auto;color:#fff;font-weight:bold;font-size:19px;padding:8px 18px;border-radius:10px}'
+ +'.sl.title .note{padding:32px 44px;font-size:21px;color:#0b2540;line-height:1.45}'
+ +'#bar{height:52px;background:#071a2e;display:flex;align-items:center;gap:14px;justify-content:center;color:#fff;position:relative}'
+ +'#bar button{background:#2c6693;color:#fff;border:0;padding:9px 18px;border-radius:7px;font-size:15px;cursor:pointer}#bar button:hover{background:#357aa6}'
+ +'#cnt{font-size:14px;color:#cfe0f0;min-width:72px;text-align:center}#bar .ft{position:absolute;right:16px;font-size:12px;color:#6682a0}';
+ var js='var S=[].slice.call(document.querySelectorAll(".sl")),i=0;function show(n){i=(n+S.length)%S.length;S.forEach(function(s,k){s.classList.toggle("on",k===i)});document.getElementById("cnt").textContent=(i+1)+" / "+S.length;}document.getElementById("prev").onclick=function(){show(i-1)};document.getElementById("next").onclick=function(){show(i+1)};document.addEventListener("keydown",function(e){if(e.key==="ArrowRight"||e.key===" "){e.preventDefault();show(i+1)}else if(e.key==="ArrowLeft")show(i-1)});show(0);';
+ return '<!doctype html><html><head><meta charset="utf-8"><style>'+css+'</style></head><body><div id="stage">'+body+'</div><div id="bar"><button id="prev">‹ Prev</button><span id="cnt"></span><button id="next">Next ›</button><span class="ft">ICF-SL</span></div><scr'+'ipt>'+js+'</scr'+'ipt></body></html>';
 }
 applyView(); renderList(); if(SCRIPT_URL){ syncDoc('merge',true); }
 </script></body></html>
