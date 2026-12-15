@@ -239,8 +239,11 @@ const uid=()=>'u'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 function ragOf(u){return (u.rag||'').toUpperCase()||'NA'}
 function ensureIds(a){a.forEach(u=>{if(!u.id)u.id=uid()});return a}
 
+const SEED_V='2026-12-15';
 let data=store.get('sl_status_v1',null);
-if(!data){ data=ensureIds(JSON.parse(JSON.stringify(SEED))); store.set('sl_status_v1',data); }
+if(!data || !Array.isArray(data) || !data.length || store.get('sl_seed_v',null)!==SEED_V){
+ data=ensureIds(JSON.parse(JSON.stringify(SEED))); store.set('sl_status_v1',data); store.set('sl_seed_v',SEED_V);
+}
 let view=store.get('sl_view','auto');
 
 /* order newest first by parsed date when possible */
@@ -410,5 +413,5 @@ function downloadPpt(id){
  });
  pptx.writeFile({fileName:fname(u)+'.pptx'});
 }
-applyView(); renderList(); if(SCRIPT_URL){ syncDoc('replace',true); }
+applyView(); renderList(); if(SCRIPT_URL){ syncDoc('merge',true); }
 </script></body></html>
